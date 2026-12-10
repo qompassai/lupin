@@ -24,8 +24,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use rmcp::model::{
-    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
-    InitializeResult, ListResourcesResult, ListToolsResult, PaginatedRequestParams,
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ExtensionCapabilities,
+    Implementation, InitializeResult, ListResourcesResult, ListToolsResult, PaginatedRequestParams,
     ProtocolVersion, ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, Resource,
     ResourceContents, ServerCapabilities, Tool,
 };
@@ -33,6 +33,7 @@ use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler};
 use serde_json::{Value, json};
 
+use crate::app;
 use crate::ledger::{Ledger, capability_match, lane_visible, load, summary};
 
 /// Server configuration (the baseline's CLI surface, unchanged):
@@ -87,21 +88,31 @@ fn tool_definitions() -> Vec<Tool> {
             let Value::Object(map) = schema else {
                 unreachable!("catalog schemas are objects");
             };
-            Tool::new(name, description, map)
+            let mut tool = Tool::new(name, description, map);
+            if name == "pipeline_summary" {
+                // The Apps link (SEP-1865) rides the tool DEFINITION,
+                // where hosts read it from tools/list. The tool's
+                // results are untouched — see app.rs.
+                tool.meta = Some(app::tool_ui_meta());
+            }
+            tool
         })
         .collect()
 }
 
-/// The resource catalog (the baseline's, in order).
+/// The resource catalog: the baseline's three `revenue://`
+/// resources, in order, plus the one Apps board (`ui://`).
 fn resource_definitions() -> Vec<Resource> {
-    [
+    let mut resources: Vec<Resource> = [
         ("revenue://ledger", "Opportunity ledger"),
         ("revenue://capabilities", "Capability registry"),
         ("revenue://design", "Engine design"),
     ]
     .into_iter()
     .map(|(uri, name)| Resource::new(uri, name).with_mime_type("text/markdown"))
-    .collect()
+    .collect();
+    resources.push(app::board_resource());
+    resources
 }
 
 fn text_result(value: &Value, is_error: bool) -> CallToolResult {
@@ -224,6 +235,18 @@ fn call_tool(cfg: &Config, name: &str, args: &Value) -> CallToolResult {
 /// The baseline's resource read, unchanged: an unknown URI is the
 /// surface's one protocol error; a missing file reads as empty.
 fn read_resource(cfg: &Config, uri: &str) -> Result<ReadResourceResult, ErrorData> {
+    if uri == app::BOARD_URI {
+        // Rendered at read time from a fresh ledger load, scoped
+        // to this caller's lane (see app::render_board).
+        return Ok(ReadResourceResult::new(vec![
+            ResourceContents::TextResourceContents {
+                uri: uri.to_string(),
+                mime_type: Some(app::APP_MIME_TYPE.to_string()),
+                text: app::render_board(cfg),
+                meta: Some(app::resource_ui_meta()),
+            },
+        ]));
+    }
     let file = match uri {
         "revenue://ledger" => "OPPORTUNITIES.md",
         "revenue://capabilities" => "CAPABILITIES.md",
@@ -266,10 +289,14 @@ impl ServerHandler for LupinServer {
         server_info.version = env!("CARGO_PKG_VERSION").to_string();
         let mut info = InitializeResult::default();
         info.protocol_version = ProtocolVersion::V_2026_07_28;
-        info.capabilities = ServerCapabilities::builder()
+        let mut capabilities = ServerCapabilities::builder()
             .enable_tools()
             .enable_resources()
             .build();
+        let mut extensions = ExtensionCapabilities::new();
+        extensions.insert(app::UI_EXTENSION_ID.to_string(), app::extension_settings());
+        capabilities.extensions = Some(extensions);
+        info.capabilities = capabilities;
         info.server_info = server_info;
         info
     }

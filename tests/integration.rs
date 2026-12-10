@@ -141,7 +141,9 @@ fn resources_round_trip() {
     );
     let resps = rpc(&root, "operator", &[&discover(), &list, &read]);
     let resources = resps[1]["result"]["resources"].as_array().unwrap();
-    assert_eq!(resources.len(), 3);
+    // The baseline's three revenue:// resources plus the one
+    // ui:// Apps board (additive — see tests/apps.rs).
+    assert_eq!(resources.len(), 4);
     assert_eq!(resources[0]["uri"], "revenue://ledger");
     assert_eq!(resources[0]["mimeType"], "text/markdown");
     let contents = resps[2]["result"]["contents"].as_array().unwrap();
