@@ -1,39 +1,44 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
-  "name": "ai.qompass/lupin",
-  "title": "Lupin",
-  "description": "Revenue-alignment MCP server: opportunity ledger, capability matching, Qompass/NTRanch lanes.",
-  "version": "0.1.1",
-  "websiteUrl": "https://qompass.ai/solutions/lupin/",
-  "repository": {
-    "url": "https://github.com/qompassai/lupin",
-    "source": "github"
-  },
-  "packages": [
-    {
-      "registryType": "cargo",
-      "identifier": "lupin-mcp",
-      "version": "0.1.1",
-      "transport": {
-        "type": "stdio"
-      }
-    }
-  ],
   "_meta": {
     "io.modelcontextprotocol.registry/publisher-provided": {
       "ai.qompass/identity": {
-        "publisher": "Qompass AI",
         "about": "https://qompass.ai/about",
-        "mcpCatalog": "https://qompass.ai/solutions/mcp-servers/",
         "contact": "mailto:map@qompass.ai",
-        "githubOrganization": "https://github.com/qompassai",
-        "githubMaintainer": "https://github.com/PhaedrusFlow",
-        "gitlabMaintainer": "https://gitlab.com/PhaedrusFlow",
         "cratesIoMaintainer": "https://crates.io/users/PhaedrusFlow",
+        "githubMaintainer": "https://github.com/PhaedrusFlow",
+        "githubOrganization": "https://github.com/qompassai",
+        "gitlabMaintainer": "https://gitlab.com/PhaedrusFlow",
         "huggingFace": "https://huggingface.co/qompass",
+        "mcpCatalog": "https://qompass.ai/solutions/mcp-servers/",
         "orcid": "https://orcid.org/0000-0002-0302-4812",
+        "publisher": "Qompass AI",
         "zenodoCommunity": "https://zenodo.org/communities/qompassai"
+      },
+      "ai.qompass/lupin/generated-from": {
+        "date": "2026-12-10",
+        "generator": "gunsmith 0.2.0",
+        "sourceCommit": "0176c73"
       }
     }
-  }
+  },
+  "description": "Revenue-alignment MCP server: opportunity ledger, capability matching, Qompass/NTRanch lanes.",
+  "name": "ai.qompass/lupin",
+  "packages": [
+    {
+      "identifier": "lupin-mcp",
+      "registryType": "cargo",
+      "transport": {
+        "type": "stdio"
+      },
+      "version": "0.1.1"
+    }
+  ],
+  "repository": {
+    "source": "github",
+    "url": "https://github.com/qompassai/lupin"
+  },
+  "title": "Lupin",
+  "version": "0.1.1",
+  "websiteUrl": "https://qompass.ai/solutions/lupin/"
 }
