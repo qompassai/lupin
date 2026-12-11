@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Fleet shape cure (2026-12-11): agent-card invocation now names the installed binary of record, `/opt/lupin/bin/lupin`, replacing the lane-seat path. No code or tool-surface change.
+
+
 ## 1.1.1 — 2026-11-27
 
 - crates.io README fix: the 1.1.0 publish's registry metadata carried the README filename instead of its content, so crates.io rendered the literal text "README.md" and the MCP Registry ownership check could not find the `mcp-name:` marker. This patch re-publishes with the README content carried correctly. No code or tool-surface change.
