@@ -27,7 +27,7 @@ use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
     InitializeResult, ListResourcesResult, ListToolsResult, PaginatedRequestParams,
     ProtocolVersion, ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, Resource,
-    ResourceContents, ServerCapabilities, Tool,
+    ResourceContents, ServerCapabilities, Tool, ToolAnnotations,
 };
 use rmcp::service::RequestContext;
 use rmcp::{ErrorData, RoleServer, ServerHandler};
@@ -45,17 +45,38 @@ pub struct Config {
 /// The tool catalog: names, descriptions, and input schemas are the
 /// baseline's, byte-for-byte — rmcp accepts raw schemas, so no
 /// schemars translation stands between the baseline and the wire.
+/// rmcp tool annotations (fleet §1, Owner ruling 2026-12-12): every
+/// tool carries a title and all four hints, classified from the
+/// handler's actual behaviour.
+fn annotations(
+    title: &str,
+    read_only: bool,
+    destructive: bool,
+    idempotent: bool,
+    open_world: bool,
+) -> ToolAnnotations {
+    ToolAnnotations::from_raw(
+        Some(title.to_owned()),
+        Some(read_only),
+        Some(destructive),
+        Some(idempotent),
+        Some(open_world),
+    )
+}
+
 fn tool_definitions() -> Vec<Tool> {
-    let specs: Vec<(&str, &str, Value)> = vec![
+    let specs: Vec<(&str, &str, Value, ToolAnnotations)> = vec![
         (
             "opportunity_list",
             "List ledger opportunities (optionally filtered by status). Lane scope enforced.",
             json!({"type": "object", "properties": {"status": {"type": "string"}}}),
+            annotations("List opportunities", true, false, true, false),
         ),
         (
             "opportunity_get",
             "Get one ledger entry by id, including its raw block.",
             json!({"type": "object", "properties": {"id": {"type": "string"}}, "required": ["id"]}),
+            annotations("Get opportunity", true, false, true, false),
         ),
         (
             "opportunity_submit",
@@ -64,30 +85,38 @@ fn tool_definitions() -> Vec<Tool> {
                 "title": {"type": "string"}, "source": {"type": "string"},
                 "lane": {"type": "string"}, "why_it_fits": {"type": "string"}},
                 "required": ["title", "source", "lane", "why_it_fits"]}),
+            // Additive write: appends a candidate to the scan inbox
+            // file; a repeat files a duplicate, so not idempotent.
+            annotations("Submit opportunity", false, false, false, false),
         ),
         (
             "capability_list",
             "List the capability registry (the alignment vocabulary). Lane scope enforced.",
             json!({"type": "object", "properties": {}}),
+            annotations("List capabilities", true, false, true, false),
         ),
         (
             "capability_match",
             "Advisory keyword match of free text against capabilities. Never auto-aligns.",
             json!({"type": "object", "properties": {"text": {"type": "string"}}, "required": ["text"]}),
+            annotations("Match capabilities", true, false, true, false),
         ),
         (
             "pipeline_summary",
             "Counts by status/lane plus parse health — the value-demonstration view.",
             json!({"type": "object", "properties": {}}),
+            annotations("Pipeline summary", true, false, true, false),
         ),
     ];
     specs
         .into_iter()
-        .map(|(name, description, schema)| {
+        .map(|(name, description, schema, annotations)| {
             let Value::Object(map) = schema else {
                 unreachable!("catalog schemas are objects");
             };
-            Tool::new(name, description, map)
+            let mut tool = Tool::new(name, description, map);
+            tool.annotations = Some(annotations);
+            tool
         })
         .collect()
 }
@@ -331,6 +360,35 @@ impl ServerHandler for LupinServer {
                 format!("resource task failed: {join}"),
                 None,
             )),
+        }
+    }
+}
+
+#[cfg(test)]
+mod annotation_tests {
+    use super::*;
+
+    #[test]
+    fn every_tool_carries_full_annotations() {
+        // Fleet §1 (2026-12-12): title + all four hints on every tool.
+        for tool in &tool_definitions() {
+            let value = serde_json::to_value(tool).expect("tool serializes");
+            let ann = value
+                .get("annotations")
+                .unwrap_or_else(|| panic!("{} has no annotations", tool.name));
+            for field in [
+                "title",
+                "readOnlyHint",
+                "destructiveHint",
+                "idempotentHint",
+                "openWorldHint",
+            ] {
+                assert!(
+                    ann.get(field).is_some_and(|v| !v.is_null()),
+                    "{} annotations missing {field}",
+                    tool.name
+                );
+            }
         }
     }
 }
