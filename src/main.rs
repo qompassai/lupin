@@ -16,12 +16,16 @@
 //! as the one supported version. The ledger/capability markdown
 //! files and the on-disk inbox format are unchanged.
 //!
-//! Usage: `lupin [--root <dir>] [--lane-scope operator|sfw]`.
-//! The root defaults to `$REVENUE_ROOT`, then
+//! Usage: `lupin [--root <dir>] [--lane-scope operator|sfw]
+//! [--config <file>]`.
+//! Settings resolve flag > env > `$XDG_CONFIG_HOME/lupin/lupin.toml`
+//! > compiled default (see `config_file`). The root defaults to
+//! `$REVENUE_ROOT`, then the config file, then
 //! `$HOME/workspace/revenue-alignment-20261019`.
 
 #![forbid(unsafe_code)]
 
+mod config_file;
 mod guard;
 mod ledger;
 mod server;
@@ -40,34 +44,49 @@ use tokio::sync::Mutex;
 /// incrementally, so this only needs to cover response bursts.
 const DUPLEX_BUFFER_BYTES: usize = 1024 * 1024;
 
-/// Parse the baseline's CLI: `--root`, `--lane-scope`, the
-/// `REVENUE_ROOT` fallback, unknown args warned about and ignored.
-/// A bad lane scope is exit 2, as the baseline had it.
+/// Parse the baseline's CLI: `--root`, `--lane-scope`, `--config`,
+/// the `REVENUE_ROOT` fallback, unknown args warned about and
+/// ignored. Precedence: flag > env > config file > default.
+/// A bad lane scope is exit 2, as the baseline had it; a malformed
+/// config file is also exit 2.
 fn parse_config(args: &[String]) -> Result<Config, ExitCode> {
-    let mut root: Option<PathBuf> = std::env::var_os("REVENUE_ROOT").map(PathBuf::from);
-    let mut scope = "operator".to_string();
+    let mut flag_root: Option<PathBuf> = None;
+    let mut flag_scope: Option<String> = None;
+    let mut config_arg: Option<PathBuf> = None;
     let mut argv = args.iter();
     while let Some(arg) = argv.next() {
         match arg.as_str() {
-            "--root" => root = argv.next().map(PathBuf::from),
+            "--root" => flag_root = argv.next().map(PathBuf::from),
             "--lane-scope" => {
                 if let Some(v) = argv.next() {
-                    scope = v.clone();
+                    flag_scope = Some(v.clone());
                 }
             }
+            "--config" => config_arg = argv.next().map(PathBuf::from),
             other => eprintln!("lupin: ignoring unknown arg {other}"),
         }
     }
+    let file = match config_file::load(config_arg.as_deref()) {
+        Ok(file) => file,
+        Err(message) => {
+            eprintln!("{message}");
+            return Err(ExitCode::from(2));
+        }
+    };
+    let root = flag_root
+        .or_else(|| std::env::var_os("REVENUE_ROOT").map(PathBuf::from))
+        .or(file.root)
+        .unwrap_or_else(|| {
+            let home = std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .unwrap_or_default();
+            home.join("workspace").join("revenue-alignment-20261019")
+        });
+    let scope = flag_scope.or(file.lane_scope).unwrap_or_else(|| "operator".to_string());
     if scope != "operator" && scope != "sfw" {
         eprintln!("lupin: --lane-scope must be 'operator' or 'sfw'");
         return Err(ExitCode::from(2));
     }
-    let root = root.unwrap_or_else(|| {
-        let home = std::env::var_os("HOME")
-            .map(PathBuf::from)
-            .unwrap_or_default();
-        home.join("workspace").join("revenue-alignment-20261019")
-    });
     Ok(Config { root, scope })
 }
 
